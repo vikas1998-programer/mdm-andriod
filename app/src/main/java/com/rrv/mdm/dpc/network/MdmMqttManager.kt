@@ -570,7 +570,8 @@ class MdmMqttManager(private val context: Context) : MqttCallbackExtended, Serve
             carrierName = carrierName,
             isKnoxAttested = false,
             activePolicyId = repository.getActivePolicy().policyId,
-            isGeofenceCompliant = isGeofenceCompliant
+            isGeofenceCompliant = isGeofenceCompliant,
+            isDeviceOwner = (context.applicationContext as? com.rrv.mdm.dpc.RrvMdmApplication)?.deviceManager?.isDeviceOwner()
         )
 
         val jsonStr = gson.toJson(payload)

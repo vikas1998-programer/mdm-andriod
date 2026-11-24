@@ -26,5 +26,7 @@ data class DeviceTelemetryPayload(
     @SerializedName("isKnoxAttested") val isKnoxAttested: Boolean,
     @SerializedName("activePolicyId") val activePolicyId: String?,
     @SerializedName("isGeofenceCompliant") val isGeofenceCompliant: Boolean,
+    /** AND-005: lets the server refuse Device Owner-only commands for a device that is not Device Owner. */
+    @SerializedName("isDeviceOwner") val isDeviceOwner: Boolean? = null,
     @SerializedName("timestamp") val timestamp: Long = System.currentTimeMillis()
 )
