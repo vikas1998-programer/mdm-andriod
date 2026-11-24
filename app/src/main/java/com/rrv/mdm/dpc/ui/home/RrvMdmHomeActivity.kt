@@ -219,7 +219,9 @@ class RrvMdmHomeActivity : AppCompatActivity() {
                             binding.rvAppGrid.layoutManager = GridLayoutManager(this@RrvMdmHomeActivity, customCols)
                         }
                         if (::adapter.isInitialized) {
+                            adapter.installablePackages = installablePackages()
                             adapter.submitList(appList)
+                            adapter.notifyDataSetChanged()
                         }
                         if (appList.isEmpty()) {
                             val enrolled = (application as? RrvMdmApplication)?.repository?.isEnrolled == true
@@ -313,6 +315,14 @@ class RrvMdmHomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Packages the active policy provides a download source for (direct URL or a catalog app id). */
+    private fun installablePackages(): Set<String> =
+        (application as? RrvMdmApplication)?.repository?.getActivePolicy()?.applications
+            ?.filter { !it.downloadUrl.isNullOrBlank() || !it.appId.isNullOrBlank() }
+            ?.map { it.packageName }
+            ?.toSet()
+            ?: emptySet()
+
     private fun handleAppLaunch(app: ApplicationInfo) {
         val launched = viewModel.launchApp(app.packageName)
         if (!launched) {
@@ -341,7 +351,11 @@ class RrvMdmHomeActivity : AppCompatActivity() {
                     )
                     return
                 }
-                Toast.makeText(this, "${app.appName} is not installed on this device.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    "${app.appName} is not installed and has no install package yet. Ask your administrator to upload one.",
+                    Toast.LENGTH_LONG
+                ).show()
             } else {
                 Toast.makeText(this, "${app.appName} is restricted by IT policy.", Toast.LENGTH_SHORT).show()
             }
