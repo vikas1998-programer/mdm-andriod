@@ -49,7 +49,8 @@ class MdmApiClient(private val context: Context) {
             return
         }
 
-        val serial = repository.getHardwareSerial() ?: ("DEV-" + android.os.Build.MODEL.replace(" ", "-") + "-" + android.os.Build.ID.take(6))
+        // AND-021: an unreadable serial is reported as absent; the server stores NULL rather than an invented value.
+        val serial = repository.getHardwareSerial()
         val androidId = repository.getAndroidId()
         val imei = repository.getHardwareImei()
         val deviceName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
@@ -101,7 +102,13 @@ class MdmApiClient(private val context: Context) {
                 if (response.isSuccessful) {
                     try {
                         val respMap = gson.fromJson(respStr, Map::class.java)
-                        val devId = respMap["deviceId"]?.toString() ?: serial
+                        val devId = respMap["deviceId"]?.toString()?.takeIf { it.isNotBlank() }
+                        if (devId == null) {
+                            // A successful enrollment always returns the server's device id; never guess one from the serial.
+                            RrvLog.w(TAG, "Enrollment response carried no deviceId")
+                            callback(false, "The server accepted enrollment but returned no device id.")
+                            return
+                        }
                         val jwt = respMap["jwtSessionToken"]?.toString() ?: ""
                         val status = respMap["enrollmentStatus"]?.toString() ?: "ACTIVE"
                         val message = respMap["approvalStatusMessage"]?.toString() ?: "Device enrolled successfully"

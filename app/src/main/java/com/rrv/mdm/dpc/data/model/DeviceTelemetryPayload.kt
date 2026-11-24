@@ -4,7 +4,8 @@ import com.google.gson.annotations.SerializedName
 
 data class DeviceTelemetryPayload(
     @SerializedName("deviceId") val deviceId: String,
-    @SerializedName("serialNumber") val serialNumber: String,
+    /** null when the device cannot read its serial; never a placeholder (AND-021). */
+    @SerializedName("serialNumber") val serialNumber: String?,
     @SerializedName("imei") val imei: String?,
     @SerializedName("manufacturer") val manufacturer: String,
     @SerializedName("model") val model: String,

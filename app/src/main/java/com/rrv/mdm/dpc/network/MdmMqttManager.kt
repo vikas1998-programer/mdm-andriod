@@ -545,7 +545,7 @@ class MdmMqttManager(private val context: Context) : MqttCallbackExtended, Serve
 
         val effectiveId = getEffectiveDeviceId()
         val imei = getHardwareImei()
-        val serial = getHardwareSerial() ?: @Suppress("DEPRECATION") (Build.SERIAL ?: "UNKNOWN_SERIAL")
+        val serial = getHardwareSerial()
 
         val payload = DeviceTelemetryPayload(
             deviceId = effectiveId,
