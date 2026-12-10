@@ -305,6 +305,38 @@ class MdmApiClient(private val context: Context) {
         })
     }
 
+    /** Replaces the device token before it expires. Any failure keeps the current one. */
+    fun renewTokenIfDue() {
+        val jwt = repository.deviceJwt
+        if (!repository.isEnrolled || !DeviceTokenExpiry.needsRenewal(jwt, System.currentTimeMillis() / 1000)) return
+        val serverUrl = (configProvider.getApiBaseUrl() ?: repository.serverUrl).trimEnd('/')
+        if (serverUrl.isBlank()) return
+        val request = Request.Builder()
+            .url("$serverUrl/api/v1/android/token/renew")
+            .header("Authorization", "Bearer $jwt")
+            .post("".toRequestBody("application/json".toMediaType()))
+            .build()
+
+        httpClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                RrvLog.w(TAG, "Token renewal failed: ${e.message}")
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    val renewed = runCatching {
+                        gson.fromJson(it.body?.string(), Map::class.java)?.get("jwtSessionToken") as? String
+                    }.getOrNull()
+                    if (it.isSuccessful && !renewed.isNullOrBlank()) {
+                        repository.deviceJwt = renewed
+                    } else {
+                        RrvLog.w(TAG, "Token renewal refused: HTTP ${it.code}")
+                    }
+                }
+            }
+        })
+    }
+
     /** Refreshes the geofence zones this device watches. Any failure keeps the zones already stored. */
     fun fetchGeofences() {
         if (!repository.isEnrolled) return

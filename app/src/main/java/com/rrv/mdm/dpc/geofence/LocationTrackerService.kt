@@ -41,7 +41,9 @@ class LocationTrackerService : Service() {
     private val zoneRefreshHandler = android.os.Handler(Looper.getMainLooper())
     private val zoneRefresh = object : Runnable {
         override fun run() {
-            (applicationContext as RrvMdmApplication).apiClient.fetchGeofences()
+            val apiClient = (applicationContext as RrvMdmApplication).apiClient
+            apiClient.renewTokenIfDue()
+            apiClient.fetchGeofences()
             zoneRefreshHandler.postDelayed(this, ZONE_REFRESH_MS)
         }
     }
