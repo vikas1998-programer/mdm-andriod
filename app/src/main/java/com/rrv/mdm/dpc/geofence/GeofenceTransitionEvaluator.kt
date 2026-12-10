@@ -49,6 +49,11 @@ class GeofenceTransitionEvaluator(
         zoneStates.clear()
     }
 
+    /** Drops the state of zones that were deleted, so they no longer count against compliance. */
+    fun keepOnly(zoneIds: Set<String>) {
+        zoneStates.keys.retainAll(zoneIds)
+    }
+
     /**
      * Evaluates a location fix against a geofence zone with hysteresis and dwell verification.
      * Returns a triggered event only when a confirmed transition occurs.

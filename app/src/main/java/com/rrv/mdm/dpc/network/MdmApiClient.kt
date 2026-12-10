@@ -1,5 +1,6 @@
 package com.rrv.mdm.dpc.network
 
+import com.rrv.mdm.dpc.geofence.GeofenceRuleActions
 import android.annotation.SuppressLint
 import android.content.Context
 import android.provider.Settings
@@ -299,6 +300,40 @@ class MdmApiClient(private val context: Context) {
                     callback(false, null)
                 } finally {
                     response.close()
+                }
+            }
+        })
+    }
+
+    /** Refreshes the geofence zones this device watches. Any failure keeps the zones already stored. */
+    fun fetchGeofences() {
+        if (!repository.isEnrolled) return
+        val serverUrl = (configProvider.getApiBaseUrl() ?: repository.serverUrl).trimEnd('/')
+        val jwt = repository.deviceJwt
+        if (serverUrl.isBlank() || jwt.isBlank()) return
+        val request = Request.Builder()
+            .url("$serverUrl/api/v1/geofences/device")
+            .header("Authorization", "Bearer $jwt")
+            .get()
+            .build()
+
+        httpClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                RrvLog.w(TAG, "Geofence refresh failed: ${e.message}")
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    val zones = try {
+                        if (it.isSuccessful) GeofenceRuleActions.parseZones(it.body?.string().orEmpty()) else null
+                    } catch (e: IOException) {
+                        null
+                    }
+                    if (zones == null) {
+                        RrvLog.w(TAG, "Geofence refresh ignored: HTTP ${it.code}")
+                    } else {
+                        repository.saveGeofences(zones)
+                    }
                 }
             }
         })

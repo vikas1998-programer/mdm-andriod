@@ -13,6 +13,7 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.*
 import com.rrv.mdm.dpc.RrvMdmApplication
+import com.rrv.mdm.dpc.data.model.GeofenceZone
 import com.rrv.mdm.dpc.util.RrvLog
 
 class LocationTrackerService : Service() {
@@ -21,6 +22,7 @@ class LocationTrackerService : Service() {
         private const val TAG = "LocationTrackerService"
         private const val NOTIFICATION_ID = 9001
         private const val CHANNEL_ID = "rrv_mdm_spatial_channel"
+        private const val ZONE_REFRESH_MS = 5 * 60_000L
     }
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
@@ -35,6 +37,14 @@ class LocationTrackerService : Service() {
         dwellThresholdMs = 15_000L,
         maxAcceptableAccuracyMeters = 50.0f
     )
+
+    private val zoneRefreshHandler = android.os.Handler(Looper.getMainLooper())
+    private val zoneRefresh = object : Runnable {
+        override fun run() {
+            (applicationContext as RrvMdmApplication).apiClient.fetchGeofences()
+            zoneRefreshHandler.postDelayed(this, ZONE_REFRESH_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -73,6 +83,8 @@ class LocationTrackerService : Service() {
                 RrvLog.e(TAG, "Failed to start foreground service: ${err.message}", err)
             }
         }
+
+        zoneRefreshHandler.post(zoneRefresh)
 
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
@@ -157,25 +169,15 @@ class LocationTrackerService : Service() {
             RrvLog.geo("5m GPS Trigger: Displaced ${if (lastLoc == null) "Initial" else "${"%.1f".format(distanceMoved)}m"} -> [Lat: ${location.latitude}, Lng: ${location.longitude}, Acc: ±${"%.1f".format(location.accuracy)}m]")
 
             val zones = app.repository.getGeofences()
+            transitionEvaluator.keepOnly(zones.map { it.id }.toSet())
             if (zones.isNotEmpty()) {
                 for (zone in zones) {
                     val event = transitionEvaluator.evaluate(location, zone)
                     when (event) {
-                        is GeofenceTransitionEvent.BreachExit -> {
-                            RrvLog.w(TAG, "GEOFENCE BREACH: Device exited zone '${event.zone.name}' (${event.elapsedOutsideMs / 1000}s dwell).")
-                            app.mqttManager.publishSecurityAlert(
-                                "GEOFENCE_EXIT_BREACH",
-                                "Device confirmed outside zone '${event.zone.name}'."
-                            )
-                            app.policyManager.lockScreenNow()
-                        }
-                        is GeofenceTransitionEvent.ValidEntry -> {
-                            RrvLog.geo("GEOFENCE ENTRY: Device re-entered '${event.zone.name}'.")
-                            app.mqttManager.publishSecurityAlert(
-                                "GEOFENCE_ENTER",
-                                "Device confirmed inside zone '${event.zone.name}'."
-                            )
-                        }
+                        is GeofenceTransitionEvent.BreachExit ->
+                            onCrossing(event.zone, "ON_EXIT", "GEOFENCE_EXIT_BREACH", "Device left zone")
+                        is GeofenceTransitionEvent.ValidEntry ->
+                            onCrossing(event.zone, "ON_ENTER", "GEOFENCE_ENTER", "Device entered zone")
                         else -> {}
                     }
                 }
@@ -185,6 +187,17 @@ class LocationTrackerService : Service() {
             // Publish live telemetry payload to server over MQTT
             app.mqttManager.publishTelemetry(location, isCompliant)
         }
+    }
+
+    private fun onCrossing(zone: GeofenceZone, trigger: String, alertType: String, what: String) {
+        val app = applicationContext as RrvMdmApplication
+        val lock = GeofenceRuleActions.shouldLock(zone, trigger)
+        // The alert is assembled as JSON by hand, so keep quotes and control characters out of it.
+        val name = zone.name.replace(Regex("[\"\\\\\\p{Cntrl}]"), " ")
+        val message = "$what '$name'." + if (lock) " Screen lock requested." else ""
+        RrvLog.w(TAG, "GEOFENCE: $message")
+        app.mqttManager.publishSecurityAlert(alertType, message)
+        if (lock) app.policyManager.lockScreenNow()
     }
 
     private fun buildForegroundNotification(): Notification {
@@ -209,6 +222,7 @@ class LocationTrackerService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        zoneRefreshHandler.removeCallbacks(zoneRefresh)
         fusedLocationClient.removeLocationUpdates(locationCallback)
         nativeLocationListener?.let { listener ->
             try {
